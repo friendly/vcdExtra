@@ -1,3 +1,11 @@
+## vcdExtra (development version)
+
+* `logist_plot()` and its convenience wrappers gain a `weights` argument, so data in
+  frequency form can be plotted directly instead of first being expanded to case form.
+  As with `group`, it is a vector for the default method and a column name or position 
+  for the data-frame and formula methods. Weights must be non-negative whole numbers; 
+  zero-weight rows are dropped.
+
 ## Version 0.9.9
 
 * `color_table()` with `model =` put the residuals into the wrong cells of multi-way tables

@@ -517,3 +517,198 @@ test_that("too many bins for the data range errors clearly", {
     "too small relative to"
   )
 })
+
+# ---- frequency weights ------------------------------------------------------------------
+
+# Frequency-form SpaceShuttle: one row per flight x O-ring outcome, with the number of the 6
+# O-rings that failed / did not fail. A zero-weight row (all 6 failed never happened) and an
+# NA-weight row are included to check that both are dropped.
+shuttle_freq <- local({
+  ss <- vcd::SpaceShuttle[!is.na(vcd::SpaceShuttle$nFailures), ]
+  fq <- data.frame(
+    Temperature = rep(ss$Temperature, 2),
+    failure = rep(c(1, 0), each = nrow(ss)),
+    Freq = c(ss$nFailures, 6 - ss$nFailures)
+  )
+  rbind(fq, data.frame(Temperature = c(60, 61), failure = c(1, 0), Freq = c(0, NA)))
+})
+shuttle_cases <- expand.dft(shuttle_freq[!is.na(shuttle_freq$Freq), ], freq = "Freq")
+
+# Grouped frequency form of Donner: one row per age x survived x sex pattern.
+donner_freq <- aggregate(Freq ~ age + survived + sex,
+                         data = transform(Donner[, c("age", "survived", "sex")], Freq = 1),
+                         FUN = sum)
+donner_cases <- expand.dft(donner_freq, freq = "Freq")
+
+layer_of <- function(p, geom) {
+  is_geom <- vapply(p$layers, function(l) inherits(l$geom, geom), logical(1))
+  lapply(which(is_geom), function(i) ggplot2::layer_data(p, i))
+}
+
+# glm() is fitted by IRLS, which stops at its default convergence tolerance (epsilon = 1e-8 on
+# the deviance). Prior weights and expanded rows reach the same coefficients, but the final
+# iterates differ slightly, so standard errors (and hence ymin/ymax) agree only to about 1e-4
+# relative. (With glm.control(epsilon = 1e-14) the two agree to ~1e-8.)
+expect_same_fit <- function(pw, pc) {
+  fw <- layer_of(pw, "GeomSmooth")[[1]]
+  fc <- layer_of(pc, "GeomSmooth")[[1]]
+  fw <- fw[order(fw$group, fw$x), ]
+  fc <- fc[order(fc$group, fc$x), ]
+  rownames(fw) <- rownames(fc) <- NULL
+  expect_equal(fw[c("x", "y", "group")], fc[c("x", "y", "group")], tolerance = 1e-6)
+  expect_equal(fw[c("ymin", "ymax", "se")], fc[c("ymin", "ymax", "se")], tolerance = 1e-3)
+}
+
+expect_same_marginal <- function(pw, pc, geom) {
+  mw <- layer_of(pw, geom)
+  mc <- layer_of(pc, geom)
+  expect_equal(length(mw), length(mc))
+  cols <- intersect(c("x", "xmin", "xmax", "ymin", "ymax", "group"), names(mw[[1]]))
+  for (i in seq_along(mw)) {
+    expect_equal(mw[[i]][cols], mc[[i]][cols], tolerance = 1e-8)
+  }
+}
+
+test_that("weighted frequency form matches expand.dft() for the fit, hist and density", {
+  for (m in c("hist", "density", "points")) {
+    pw <- logist_plot(failure ~ Temperature, data = shuttle_freq, weights = "Freq",
+                      marginal = m)
+    pc <- logist_plot(failure ~ Temperature, data = shuttle_cases, marginal = m)
+    expect_same_fit(pw, pc)
+  }
+  expect_same_marginal(
+    logist_hist(failure ~ Temperature, data = shuttle_freq, weights = "Freq", bins = 10),
+    logist_hist(failure ~ Temperature, data = shuttle_cases, bins = 10),
+    "GeomRect"
+  )
+  expect_same_marginal(
+    logist_density(failure ~ Temperature, data = shuttle_freq, weights = "Freq", adjust = 1.5),
+    logist_density(failure ~ Temperature, data = shuttle_cases, adjust = 1.5),
+    "GeomRibbon"
+  )
+})
+
+test_that("weighted histogram count axis matches expand.dft()", {
+  sec_breaks <- function(p) {
+    b <- ggplot2::ggplot_build(p)$layout$panel_params[[1]]$y$scale$secondary.axis
+    list(breaks = b$breaks, labels = b$labels)
+  }
+  expect_equal(
+    sec_breaks(logist_hist(failure ~ Temperature, data = shuttle_freq, weights = "Freq")),
+    sec_breaks(logist_hist(failure ~ Temperature, data = shuttle_cases))
+  )
+})
+
+test_that("grouped weighted frequency form matches expand.dft()", {
+  for (m in c("points", "density")) {
+    pw <- logist_plot(survived ~ age, data = donner_freq, weights = "Freq", group = "sex",
+                      marginal = m)
+    pc <- logist_plot(survived ~ age, data = donner_cases, group = "sex", marginal = m)
+    expect_same_fit(pw, pc)
+  }
+  expect_same_marginal(
+    logist_density(survived ~ age, data = donner_freq, weights = "Freq", group = "sex"),
+    logist_density(survived ~ age, data = donner_cases, group = "sex"),
+    "GeomRibbon"
+  )
+})
+
+test_that("weights work the same through the vector, data.frame, and formula methods", {
+  fq <- shuttle_freq
+  p_form <- logist_hist(failure ~ Temperature, data = fq, weights = "Freq")
+  p_df <- logist_hist(fq, xvar = "Temperature", yvar = "failure", weights = "Freq")
+  p_pos <- logist_hist(fq, weights = 3L)
+  p_vec <- logist_hist(fq$Temperature, fq$failure, weights = fq$Freq)
+  ref <- rect_layer_data(p_form)
+  for (p in list(p_df, p_pos, p_vec)) {
+    expect_equal(rect_layer_data(p)[c("xmin", "ymin", "ymax")], ref[c("xmin", "ymin", "ymax")])
+    expect_same_fit(p, p_form)
+  }
+})
+
+test_that("unit weights reproduce the unweighted plot exactly", {
+  d <- transform(Donner, w = 1)
+  expect_equal(
+    rect_layer_data(logist_hist(survived ~ age, data = d, weights = "w"))[c("xmin", "ymin", "ymax")],
+    rect_layer_data(logist_hist(survived ~ age, data = d))[c("xmin", "ymin", "ymax")]
+  )
+  # the weighted bin helper agrees with graphics::hist() on its own bins, ties included
+  x <- c(0, 0.1, 0.2, 0.3, 0.5, 1, 1, 0.7, 0.4)
+  br <- seq(0, 1, length.out = 6)
+  expect_equal(.weighted_bin_counts(x, rep(1, length(x)), br),
+               graphics::hist(x, breaks = br, right = FALSE, include.lowest = TRUE,
+                              plot = FALSE)$counts)
+})
+
+test_that("weighted points are the case-form points, one per case", {
+  unjittered <- list(position = "identity")
+  pts_of <- function(p) {
+    d <- layer_of(p, "GeomPoint")[[1]]
+    d <- d[order(d$group, d$x, d$y), c("x", "y", "group", "colour", "size", "alpha")]
+    rownames(d) <- NULL
+    d
+  }
+  expect_equal(
+    pts_of(logist_point(failure ~ Temperature, data = shuttle_freq, weights = "Freq",
+                        marginal.args = unjittered)),
+    pts_of(logist_point(failure ~ Temperature, data = shuttle_cases,
+                        marginal.args = unjittered))
+  )
+  expect_equal(
+    pts_of(logist_point(survived ~ age, data = donner_freq, weights = "Freq", group = "sex",
+                        marginal.args = unjittered)),
+    pts_of(logist_point(survived ~ age, data = donner_cases, group = "sex",
+                        marginal.args = unjittered))
+  )
+  # default jitter: one point per case, vertical jitter only, no size legend
+  p <- logist_point(failure ~ Temperature, data = shuttle_freq, weights = "Freq")
+  pts <- layer_of(p, "GeomPoint")[[1]]
+  expect_equal(nrow(pts), nrow(shuttle_cases))
+  expect_equal(sort(pts$x), sort(shuttle_cases$Temperature))
+  expect_true(all(abs(pts$y - round(pts$y)) <= 0.02 + 1e-12))
+  expect_null(p$scales$get_scales("size"))
+  # size is an ordinary marginal.args setting again
+  expect_built(logist_point(failure ~ Temperature, data = shuttle_freq, weights = "Freq",
+                            marginal.args = list(size = 3)))
+})
+
+test_that("invalid weights are rejected with clear errors", {
+  fq <- shuttle_freq[!is.na(shuttle_freq$Freq), ]
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = -fq$Freq), "non-negative")
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = fq$Freq + 0.5),
+               "whole numbers")
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = as.character(fq$Freq)),
+               "must be numeric")
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = fq$Freq[-1]),
+               "same length")
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = replace(fq$Freq, 1, Inf)),
+               "finite")
+  expect_error(logist_plot(failure ~ Temperature, data = fq, weights = "nope"),
+               "`weights` does not identify")
+  expect_error(logist_plot(fq$Temperature, fq$failure, weights = 0 * fq$Freq),
+               "zero weights")
+})
+
+test_that("large, skewed weights still give the case-form fit (glm start values)", {
+  # With glm()'s default starting values this weighted fit diverges (flat curve, huge SE)
+  # while the expanded data fit normally.
+  d <- data.frame(x = rep(1:10, 2), y = rep(1:0, each = 10),
+                  Freq = c(1, 1, 1, 1, 1000, 1, 1, 1, 1, 1, rep(100, 10)))
+  expect_same_fit(logist_hist(y ~ x, data = d, weights = "Freq"),
+                  logist_hist(y ~ x, data = expand.dft(d)))
+  d2 <- data.frame(x = c(2, 4, 6, 1:6), y = c(1, 1, 1, rep(0, 6)),
+                   Freq = c(rep(2000, 3), rep(200, 6)))
+  expect_same_fit(logist_hist(y ~ x, data = d2, weights = "Freq"),
+                  logist_hist(y ~ x, data = expand.dft(d2)))
+})
+
+test_that("weighted bin counts follow hist()'s tie fuzz for every number of bins", {
+  x <- c(0, 0.5 - 6e-8, 0.25, 0.5, 0.75 + 1e-9, 1, 1 / 3, 2 / 3, 0.1 * 3)
+  for (nb in c(1, 2, 3, 4, 5, 7, 30)) {
+    br <- seq(0, 1, length.out = nb + 1)
+    expect_equal(.weighted_bin_counts(x, rep(1, length(x)), br),
+                 graphics::hist(x, breaks = br, right = FALSE, include.lowest = TRUE,
+                                plot = FALSE)$counts,
+                 info = paste("bins =", nb))
+  }
+})

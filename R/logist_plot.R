@@ -39,6 +39,13 @@
 #' group's two response-specific densities are normalized together within that band, so the
 #' shapes show conditional distributions but do not encode group sample sizes.
 #'
+#' Data in frequency form -- one row per combination of predictor value and response (and
+#' group), with a column of counts -- can be plotted directly by giving that column as
+#' `weights`, with no need to expand it to one row per case first (as with [expand.dft()]).
+#' The fitted curve and confidence band, histogram counts and densities are then the same as
+#' for the expanded case-form data, and in point mode each row is drawn as `weight` jittered
+#' points, one per case.
+#'
 #' `bins`, `adjust`, and `marginal.height` control computation of the marginal geometry;
 #' they are not graphical layer arguments and therefore belong at the top level rather than
 #' inside `marginal.args`.
@@ -106,6 +113,22 @@
 #'   marginal.args = list(alpha = 0.35, linewidth = 0.6)
 #' )
 #'
+#' # frequency-form data: the 1986 Challenger data have, for each of 23 shuttle
+#' # launches, the number of its 6 O-rings that failed. Make one row per launch and
+#' # outcome, with the count in `Freq`, and pass that column as `weights`.
+#' data(SpaceShuttle, package = "vcd")
+#' ss <- SpaceShuttle[!is.na(SpaceShuttle$nFailures), ]
+#' shuttle <- data.frame(
+#'   Temperature = rep(ss$Temperature, 2),
+#'   failure = rep(c(1, 0), each = nrow(ss)),
+#'   Freq = c(ss$nFailures, 6 - ss$nFailures)
+#' )
+#' logist_hist(failure ~ Temperature, data = shuttle, weights = "Freq", bins = 15)
+#' logist_point(failure ~ Temperature, data = shuttle, weights = "Freq")
+#'
+#' # the same plot as for the expanded, one-row-per-O-ring data
+#' logist_hist(failure ~ Temperature, data = expand.dft(shuttle), bins = 15)
+#'
 #' @importFrom rlang .data
 #' @export
 logist_plot <- function(x, ...) {
@@ -146,6 +169,14 @@ logist_plot <- function(x, ...) {
 #'   vectors use sorted observed values.
 #'   More than eight observed groups requires an explicit `group.colors` vector with a colour
 #'   for every group. Colours are not recycled.
+#' @param weights optional frequency weights, for data in frequency form. For the default
+#'   method, a numeric vector the same length as `x` and `y`; for data-frame and formula
+#'   methods, a single column name or position, as for `group`. Weights must be non-negative
+#'   whole numbers (counts of cases). Rows with zero weight are dropped, and rows with a
+#'   missing weight are dropped like rows with a missing `x`. The fit uses them as `glm()`
+#'   prior weights; histograms sum them in each bin; densities use them as
+#'   [stats::density()] weights, with the default bandwidth chosen from the expanded data;
+#'   and `marginal = "points"` draws each row `weight` times, as in case form.
 #' @param fit.args named list of graphical arguments for the fitted curve and confidence band.
 #'   Values override the defaults established by `fit.color`. The fit remains a binomial GLM,
 #'   so `data`, `mapping`, `stat`, `position`, `inherit.aes`, `method`, `formula`, and
@@ -165,7 +196,7 @@ logist_plot.default <- function(x, y, marginal = c("hist", "points", "density"),
                                  fit.color = "#0072B2", marginal.color = "#E69F00",
                                  fit.args = list(), marginal.args = list(),
                                  group = NULL, group.colors = NULL,
-                                 marginal.height = NULL, ...) {
+                                 weights = NULL, marginal.height = NULL, ...) {
   xlab <- xlab %||% deparse(substitute(x))
   ylab <- ylab %||% deparse(substitute(y))
   group.label <- if (is.null(group)) NULL else paste(deparse(substitute(group)), collapse = "")
@@ -174,7 +205,9 @@ logist_plot.default <- function(x, y, marginal = c("hist", "points", "density"),
                      fit.color = fit.color, marginal.color = marginal.color,
                      fit.args = fit.args, marginal.args = marginal.args,
                      group = group, group.label = group.label,
-                     group.colors = group.colors, marginal.height = marginal.height, ...)
+                     group.colors = group.colors,
+                     weights = weights,
+                     marginal.height = marginal.height, ...)
 }
 
 #' @param xvar,yvar which columns of `x` to use as predictor/response -- column name or
@@ -188,20 +221,23 @@ logist_plot.data.frame <- function(x, xvar = 1L, yvar = 2L,
                                     fit.color = "#0072B2", marginal.color = "#E69F00",
                                     fit.args = list(), marginal.args = list(),
                                     group = NULL, group.colors = NULL,
-                                    marginal.height = NULL, ...) {
+                                    weights = NULL, marginal.height = NULL, ...) {
   if (ncol(x) < 2L) {
     stop("`x` must have at least 2 columns.", call. = FALSE)
   }
   xres <- .resolve_col(x, xvar, "xvar")
   yres <- .resolve_col(x, yvar, "yvar")
   gres <- if (is.null(group)) NULL else .resolve_col(x, group, "group")
+  wres <- if (is.null(weights)) NULL else .resolve_col(x, weights, "weights")
   .logist_plot_impl(xres$value, yres$value, marginal = marginal, bins = bins, adjust = adjust,
                      xlab = xlab %||% xres$name, ylab = ylab %||% yres$name,
                      fit.color = fit.color, marginal.color = marginal.color,
                      fit.args = fit.args, marginal.args = marginal.args,
                      group = if (is.null(gres)) NULL else gres$value,
                      group.label = if (is.null(gres)) NULL else gres$name,
-                     group.colors = group.colors, marginal.height = marginal.height, ...)
+                     group.colors = group.colors,
+                     weights = if (is.null(wres)) NULL else wres$value,
+                     marginal.height = marginal.height, ...)
 }
 
 #' @param formula a model formula, `y ~ x` -- exactly one response and one predictor;
@@ -216,8 +252,9 @@ logist_plot.formula <- function(formula, data, marginal = c("hist", "points", "d
                                  fit.color = "#0072B2", marginal.color = "#E69F00",
                                  fit.args = list(), marginal.args = list(),
                                  group = NULL, group.colors = NULL,
-                                 marginal.height = NULL, ...) {
+                                 weights = NULL, marginal.height = NULL, ...) {
   gres <- if (is.null(group)) NULL else .resolve_col(data, group, "group")
+  wres <- if (is.null(weights)) NULL else .resolve_col(data, weights, "weights")
   mf <- stats::model.frame(formula, data = data, na.action = stats::na.pass)
   if (ncol(mf) != 2L) {
     stop("`formula` must have exactly one response and one predictor (y ~ x); found ",
@@ -229,7 +266,9 @@ logist_plot.formula <- function(formula, data, marginal = c("hist", "points", "d
                      fit.args = fit.args, marginal.args = marginal.args,
                      group = if (is.null(gres)) NULL else gres$value,
                      group.label = if (is.null(gres)) NULL else gres$name,
-                     group.colors = group.colors, marginal.height = marginal.height, ...)
+                     group.colors = group.colors,
+                     weights = if (is.null(wres)) NULL else wres$value,
+                     marginal.height = marginal.height, ...)
 }
 
 # ---- convenience wrappers (fixed marginal=) ------------------------------------------------
@@ -357,6 +396,53 @@ logist_density <- function(...) {
     sort(unique(observed), method = "radix")
   }
   factor(as.character(group), levels = as.character(levs))
+}
+
+# Frequency weights must be finite, non-negative whole numbers (counts of cases). Called after
+# NA rows have been dropped.
+.check_weights <- function(w) {
+  if (any(!is.finite(w))) {
+    stop("`weights` must be finite.", call. = FALSE)
+  }
+  if (any(w < 0)) {
+    stop("`weights` must be non-negative.", call. = FALSE)
+  }
+  if (any(abs(w - round(w)) > sqrt(.Machine$double.eps))) {
+    stop("`weights` must be whole numbers (frequency counts of cases).", call. = FALSE)
+  }
+}
+
+# Weighted histogram counts on the same bins graphics::hist(x, breaks, right = FALSE,
+# include.lowest = TRUE) uses: bins are [b_i, b_{i+1}), the last one closed, and the breaks
+# are nudged by hist()'s own fuzz, using the same rule as graphics::hist.default(), so a value
+# lying on a break within rounding error goes to the same bin as in hist(). With all weights 1
+# this returns hist()$counts. (The range of `x` is the same as that of the expanded data,
+# since zero-weight rows have been dropped.)
+.weighted_bin_counts <- function(x, w, breaks) {
+  n_bins <- length(breaks) - 1L
+  widths <- diff(breaks)
+  fuzz <- 1e-7 * if (n_bins > 4L) {
+    stats::median(widths)
+  } else if (n_bins <= 2L) {
+    diff(range(x))
+  } else {
+    min(widths[widths > 0])
+  }
+  fuzzy_breaks <- breaks + c(rep.int(-fuzz, n_bins), fuzz)
+  idx <- findInterval(x, fuzzy_breaks, rightmost.closed = TRUE)
+  vapply(seq_len(n_bins), function(i) sum(w[idx == i]), numeric(1))
+}
+
+# Kernel density of `x` for one marginal. With frequency weights `w`, the result matches
+# stats::density() of the expanded data rep(x, w): density() would otherwise choose the
+# default bandwidth (bw.nrd0) from the distinct x values alone, so the bandwidth is computed
+# from the expanded values and the normalized weights are passed on.
+.marginal_density <- function(x, w = NULL, from, to, adjust = 1) {
+  if (is.null(w)) {
+    return(stats::density(x, from = from, to = to, adjust = adjust))
+  }
+  bw <- stats::bw.nrd0(rep.int(x, round(w)))
+  stats::density(x, weights = w / sum(w), bw = bw, adjust = adjust, from = from, to = to)
 }
 
 # Okabe--Ito colours, with blue and vermilion first and yellow last for white backgrounds.
@@ -532,10 +618,12 @@ logist_density <- function(...) {
                                fit.color = "#0072B2", marginal.color = "#E69F00",
                                fit.args = list(), marginal.args = list(),
                                group = NULL, group.label = NULL,
-                               group.colors = NULL, marginal.height = NULL, ...) {
+                               group.colors = NULL, weights = NULL,
+                               marginal.height = NULL, ...) {
   rlang::check_dots_empty()
   marginal <- match.arg(marginal)
   grouped <- !is.null(group)
+  weighted <- !is.null(weights)
   if (marginal == "points" && !is.null(marginal.height)) {
     warning(
       "`marginal.height` is ignored for `marginal = \"points\"`; ",
@@ -655,15 +743,38 @@ logist_density <- function(...) {
     }
   }
 
-  data <- if (grouped) {
-    data.frame(x = x, y = y, group = group)
-  } else {
-    data.frame(x = x, y = y)
+  if (weighted) {
+    if (!is.null(dim(weights))) {
+      stop("`weights` must be a plain vector, not a matrix/array/data.frame.", call. = FALSE)
+    }
+    if (is.list(weights) || !is.numeric(weights)) {
+      stop("`weights` must be numeric; found class \"",
+           paste(class(weights), collapse = "/"), "\".", call. = FALSE)
+    }
+    if (length(weights) != length(x)) {
+      stop("`weights` must have the same length as `x` and `y`; found ", length(weights),
+           " and ", length(x), ".", call. = FALSE)
+    }
+  }
+
+  data <- data.frame(x = x, y = y)
+  if (grouped) {
+    data$group <- group
+  }
+  if (weighted) {
+    data$weight <- as.numeric(weights)
   }
   data <- data[stats::complete.cases(data) & is.finite(data$x), , drop = FALSE]
+  if (weighted) {
+    .check_weights(data$weight)
+    # A zero-weight row stands for no cases at all, exactly as it is absent after
+    # expand.dft(); dropping it here keeps every later step (binary coding, group checks,
+    # x range, bins) identical to the case-form data.
+    data <- data[data$weight > 0, , drop = FALSE]
+  }
   if (nrow(data) == 0L) {
-    stop("No complete observations remain after removing missing/non-finite `x` values.",
-         call. = FALSE)
+    stop("No complete observations remain after removing missing/non-finite `x` values",
+         if (weighted) " and zero weights", ".", call. = FALSE)
   }
   bin <- .to_binary01(data$y)
   data$y <- bin$y01
@@ -733,6 +844,18 @@ logist_density <- function(...) {
     fit_defaults$colour <- fit.color
     fit_defaults$fill <- fit.color
   }
+  if (weighted) {
+    # stat_smooth() passes the `weight` aesthetic to glm() as prior weights; for a binomial
+    # 0/1 response, whole-number prior weights give the same coefficients, standard errors,
+    # and hence confidence band as the expanded case-form data. `mapping` is a protected
+    # fit.args name, so this cannot be overridden.
+    fit_defaults$mapping <- ggplot2::aes(weight = .data$weight)
+    # glm()'s default binomial starting values, mustart = (w * y + 0.5) / (w + 1), are close
+    # to 0 or 1 for rows with large weights, and IRLS can then diverge (sometimes reporting
+    # convergence) where the expanded data fit without trouble. Starting from coefficients 0
+    # (all fitted probabilities 0.5) reaches the same MLE as the case-form fit.
+    fit_defaults$method.args$start <- c(0, 0)
+  }
   fit_layer <- do.call(
     ggplot2::geom_smooth,
     .merge_layer_args(
@@ -748,6 +871,11 @@ logist_density <- function(...) {
     )
     if (!grouped) {
       point_defaults$colour <- marginal.color
+    }
+    if (weighted) {
+      # Repeat each row `weight` times, so the points are exactly those of the case-form
+      # data: one jittered point per case. `data` is a protected marginal.args name.
+      point_defaults$data <- data[rep.int(seq_len(nrow(data)), data$weight), , drop = FALSE]
     }
     point_layer <- do.call(
       ggplot2::geom_point,
@@ -784,8 +912,14 @@ logist_density <- function(...) {
            call. = FALSE)
     }
     hist_counts <- lapply(uy, function(lev) {
-      graphics::hist(data$x[data$y == lev], breaks = hist_breaks, right = FALSE,
-                      include.lowest = TRUE, plot = FALSE)$counts
+      in_lev <- data$y == lev
+      if (weighted) {
+        # Sum of frequency weights per bin = number of cases per bin in case form.
+        .weighted_bin_counts(data$x[in_lev], data$weight[in_lev], hist_breaks)
+      } else {
+        graphics::hist(data$x[in_lev], breaks = hist_breaks, right = FALSE,
+                        include.lowest = TRUE, plot = FALSE)$counts
+      }
     })
     max_count <- max(unlist(hist_counts))
     bin_no <- max_count / height
@@ -897,17 +1031,20 @@ logist_density <- function(...) {
       density_outline_padding <- max(density_lane_height * 0.15, 0.0075)
 
       estimate_group_density <- function(group_level, response) {
-        cell_x <- data$x[data$group == group_level & data$y == response]
+        in_cell <- data$group == group_level & data$y == response
+        cell_x <- data$x[in_cell]
+        cell_w <- if (weighted) data$weight[in_cell] else NULL
+        cell_n <- if (weighted) sum(cell_w) else length(cell_x)
         original_level <- bin$levels[response + 1L]
-        if (length(cell_x) < 2L) {
+        if (cell_n < 2L) {
           stop("Cannot estimate the marginal density for group ",
                dQuote(as.character(group_level)), " and response level ",
                dQuote(as.character(original_level)),
-               ": at least 2 observations are required; found ", length(cell_x), ".",
+               ": at least 2 observations are required; found ", cell_n, ".",
                call. = FALSE)
         }
         estimate <- tryCatch(
-          stats::density(cell_x, from = min_x, to = max_x, adjust = adjust),
+          .marginal_density(cell_x, cell_w, from = min_x, to = max_x, adjust = adjust),
           error = function(e) {
             stop("Cannot estimate the marginal density for group ",
                  dQuote(as.character(group_level)), " and response level ",
@@ -1021,15 +1158,18 @@ logist_density <- function(...) {
     } else {
 
     densities <- lapply(uy, function(lev) {
-      group_x <- data$x[data$y == lev]
+      in_lev <- data$y == lev
+      group_x <- data$x[in_lev]
+      group_w <- if (weighted) data$weight[in_lev] else NULL
+      group_n <- if (weighted) sum(group_w) else length(group_x)
       original_level <- bin$levels[lev + 1L]
-      if (length(group_x) < 2L) {
+      if (group_n < 2L) {
         stop("Cannot estimate the marginal density for response level ",
              dQuote(as.character(original_level)), ": at least 2 observations are required; ",
-             "found ", length(group_x), ".", call. = FALSE)
+             "found ", group_n, ".", call. = FALSE)
       }
       tryCatch(
-        stats::density(group_x, from = min_x, to = max_x, adjust = adjust),
+        .marginal_density(group_x, group_w, from = min_x, to = max_x, adjust = adjust),
         error = function(e) {
           stop("Cannot estimate the marginal density for response level ",
                dQuote(as.character(original_level)), ": ", conditionMessage(e),
