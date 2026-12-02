@@ -79,15 +79,15 @@ Michael Friendly
 zero.test(rpois(100, 1))
 #> Score test for zero inflation
 #> 
-#>      Chi-square = 0.18494 
+#>      Chi-square = 0.03425 
 #>      df = 1
-#>      pvalue: 0.66716 
+#>      pvalue: 0.85318 
 zero.test(rpois(100, 5))
 #> Score test for zero inflation
 #> 
-#>      Chi-square = 0.05808 
+#>      Chi-square = 0.09158 
 #>      df = 1
-#>      pvalue: 0.80956 
+#>      pvalue: 0.76218 
 # add some extra zeros
 zero.test(c(rep(0, 20), rpois(100, 5)))
 #> Score test for zero inflation

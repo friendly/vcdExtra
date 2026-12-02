@@ -83,6 +83,7 @@ see where the data supporting the fit exist; e.g., where the data are "thin", so
 <span>  marginal.args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  group <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  group.colors <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  marginal.height <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
@@ -103,6 +104,7 @@ see where the data supporting the fit exist; e.g., where the data are "thin", so
 <span>  marginal.args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  group <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  group.colors <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  marginal.height <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
@@ -122,6 +124,7 @@ see where the data supporting the fit exist; e.g., where the data are "thin", so
 <span>  marginal.args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  group <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  group.colors <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  marginal.height <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
@@ -220,6 +223,17 @@ More than eight observed groups requires an explicit <code>group.colors</code> v
 for every group. Colours are not recycled.</p></dd>
 
 
+<dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
+<dd><p>optional frequency weights, for data in frequency form. For the default
+method, a numeric vector the same length as <code>x</code> and <code>y</code>; for data-frame and formula
+methods, a single column name or position, as for <code>group</code>. Weights must be non-negative
+whole numbers (counts of cases). Rows with zero weight are dropped, and rows with a
+missing weight are dropped like rows with a missing <code>x</code>. The fit uses them as <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code>
+prior weights; histograms sum them in each bin; densities use them as
+<code><a href="https://rdrr.io/r/stats/density.html" class="external-link">stats::density()</a></code> weights, with the default bandwidth chosen from the expanded data;
+and <code>marginal = "points"</code> draws each row <code>weight</code> times, as in case form.</p></dd>
+
+
 <dt id="arg-marginal-height">marginal.height<a class="anchor" aria-label="anchor" href="#arg-marginal-height"></a></dt>
 <dd><p>optional finite positive number controlling marginal height. For
 histograms and ungrouped densities, this is the maximum proportion of the fixed 0–1
@@ -263,6 +277,12 @@ mirrored bars obscure both the distributions and the fitted curves.
 Grouped density lanes begin at 0 and 1 and stack outward in fixed, narrow bands. Each
 group's two response-specific densities are normalized together within that band, so the
 shapes show conditional distributions but do not encode group sample sizes.</p>
+<p>Data in frequency form – one row per combination of predictor value and response (and
+group), with a column of counts – can be plotted directly by giving that column as
+<code>weights</code>, with no need to expand it to one row per case first (as with <code><a href="expand.dft.html">expand.dft()</a></code>).
+The fitted curve and confidence band, histogram counts and densities are then the same as
+for the expanded case-form data, and in point mode each row is drawn as <code>weight</code> jittered
+points, one per case.</p>
 <p><code>bins</code>, <code>adjust</code>, and <code>marginal.height</code> control computation of the marginal geometry;
 they are not graphical layer arguments and therefore belong at the top level rather than
 inside <code>marginal.args</code>.
@@ -336,6 +356,25 @@ Presentations That Are Friendly to Colorblind People</em>. J*FLY.
 <span class="r-in"><span>  marginal.args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>alpha <span class="op">=</span> <span class="fl">0.35</span>, linewidth <span class="op">=</span> <span class="fl">0.6</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-plt img"><img src="logist_plot-10.png" alt="" width="700" height="433"></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># frequency-form data: the 1986 Challenger data have, for each of 23 shuttle</span></span></span>
+<span class="r-in"><span><span class="co"># launches, the number of its 6 O-rings that failed. Make one row per launch and</span></span></span>
+<span class="r-in"><span><span class="co"># outcome, with the count in `Freq`, and pass that column as `weights`.</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">SpaceShuttle</span>, package <span class="op">=</span> <span class="st">"vcd"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">ss</span> <span class="op">&lt;-</span> <span class="va">SpaceShuttle</span><span class="op">[</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na</a></span><span class="op">(</span><span class="va">SpaceShuttle</span><span class="op">$</span><span class="va">nFailures</span><span class="op">)</span>, <span class="op">]</span></span></span>
+<span class="r-in"><span><span class="va">shuttle</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>  Temperature <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="va">ss</span><span class="op">$</span><span class="va">Temperature</span>, <span class="fl">2</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  failure <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">0</span><span class="op">)</span>, each <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">ss</span><span class="op">)</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>  Freq <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">ss</span><span class="op">$</span><span class="va">nFailures</span>, <span class="fl">6</span> <span class="op">-</span> <span class="va">ss</span><span class="op">$</span><span class="va">nFailures</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu">logist_hist</span><span class="op">(</span><span class="va">failure</span> <span class="op">~</span> <span class="va">Temperature</span>, data <span class="op">=</span> <span class="va">shuttle</span>, weights <span class="op">=</span> <span class="st">"Freq"</span>, bins <span class="op">=</span> <span class="fl">15</span><span class="op">)</span></span></span>
+<span class="r-plt img"><img src="logist_plot-11.png" alt="" width="700" height="433"></span>
+<span class="r-in"><span><span class="fu">logist_point</span><span class="op">(</span><span class="va">failure</span> <span class="op">~</span> <span class="va">Temperature</span>, data <span class="op">=</span> <span class="va">shuttle</span>, weights <span class="op">=</span> <span class="st">"Freq"</span><span class="op">)</span></span></span>
+<span class="r-plt img"><img src="logist_plot-12.png" alt="" width="700" height="433"></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># the same plot as for the expanded, one-row-per-O-ring data</span></span></span>
+<span class="r-in"><span><span class="fu">logist_hist</span><span class="op">(</span><span class="va">failure</span> <span class="op">~</span> <span class="va">Temperature</span>, data <span class="op">=</span> <span class="fu"><a href="expand.dft.html">expand.dft</a></span><span class="op">(</span><span class="va">shuttle</span><span class="op">)</span>, bins <span class="op">=</span> <span class="fl">15</span><span class="op">)</span></span></span>
+<span class="r-plt img"><img src="logist_plot-13.png" alt="" width="700" height="433"></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

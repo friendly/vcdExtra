@@ -29,6 +29,7 @@ logist_plot(
   marginal.args = list(),
   group = NULL,
   group.colors = NULL,
+  weights = NULL,
   marginal.height = NULL,
   ...
 )
@@ -49,6 +50,7 @@ logist_plot(
   marginal.args = list(),
   group = NULL,
   group.colors = NULL,
+  weights = NULL,
   marginal.height = NULL,
   ...
 )
@@ -68,6 +70,7 @@ logist_plot(
   marginal.args = list(),
   group = NULL,
   group.colors = NULL,
+  weights = NULL,
   marginal.height = NULL,
   ...
 )
@@ -172,6 +175,20 @@ logist_density(...)
   groups requires an explicit `group.colors` vector with a colour for
   every group. Colours are not recycled.
 
+- weights:
+
+  optional frequency weights, for data in frequency form. For the
+  default method, a numeric vector the same length as `x` and `y`; for
+  data-frame and formula methods, a single column name or position, as
+  for `group`. Weights must be non-negative whole numbers (counts of
+  cases). Rows with zero weight are dropped, and rows with a missing
+  weight are dropped like rows with a missing `x`. The fit uses them as
+  [`glm()`](https://rdrr.io/r/stats/glm.html) prior weights; histograms
+  sum them in each bin; densities use them as
+  [`stats::density()`](https://rdrr.io/r/stats/density.html) weights,
+  with the default bandwidth chosen from the expanded data; and
+  `marginal = "points"` draws each row `weight` times, as in case form.
+
 - marginal.height:
 
   optional finite positive number controlling marginal height. For
@@ -222,6 +239,15 @@ lanes begin at 0 and 1 and stack outward in fixed, narrow bands. Each
 group's two response-specific densities are normalized together within
 that band, so the shapes show conditional distributions but do not
 encode group sample sizes.
+
+Data in frequency form – one row per combination of predictor value and
+response (and group), with a column of counts – can be plotted directly
+by giving that column as `weights`, with no need to expand it to one row
+per case first (as with
+[`expand.dft()`](https://friendly.github.io/vcdExtra/reference/expand.dft.md)).
+The fitted curve and confidence band, histogram counts and densities are
+then the same as for the expanded case-form data, and in point mode each
+row is drawn as `weight` jittered points, one per case.
 
 `bins`, `adjust`, and `marginal.height` control computation of the
 marginal geometry; they are not graphical layer arguments and therefore
@@ -304,5 +330,24 @@ logist_density(
   group.colors = c(Female = "tomato", Male = "turquoise"),
   marginal.args = list(alpha = 0.35, linewidth = 0.6)
 )
+
+
+# frequency-form data: the 1986 Challenger data have, for each of 23 shuttle
+# launches, the number of its 6 O-rings that failed. Make one row per launch and
+# outcome, with the count in `Freq`, and pass that column as `weights`.
+data(SpaceShuttle, package = "vcd")
+ss <- SpaceShuttle[!is.na(SpaceShuttle$nFailures), ]
+shuttle <- data.frame(
+  Temperature = rep(ss$Temperature, 2),
+  failure = rep(c(1, 0), each = nrow(ss)),
+  Freq = c(ss$nFailures, 6 - ss$nFailures)
+)
+logist_hist(failure ~ Temperature, data = shuttle, weights = "Freq", bins = 15)
+
+logist_point(failure ~ Temperature, data = shuttle, weights = "Freq")
+
+
+# the same plot as for the expanded, one-row-per-O-ring data
+logist_hist(failure ~ Temperature, data = expand.dft(shuttle), bins = 15)
 
 ```

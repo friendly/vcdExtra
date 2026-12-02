@@ -1,5 +1,15 @@
 # Changelog
 
+## vcdExtra (development version)
+
+- [`logist_plot()`](https://friendly.github.io/vcdExtra/reference/logist_plot.md)
+  and its convenience wrappers gain a `weights` argument, so data in
+  frequency form can be plotted directly instead of first being expanded
+  to case form. As with `group`, it is a vector for the default method
+  and a column name or position for the data-frame and formula methods.
+  Weights must be non-negative whole numbers; zero-weight rows are
+  dropped.
+
 ## Version 0.9.9
 
 CRAN release: 2026-11-18

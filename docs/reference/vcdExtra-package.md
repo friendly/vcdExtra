@@ -267,7 +267,7 @@ example(mosaic.glm)
 #> msc.gl+  }
 #> Initialising
 #> Running start-up iterations..
-#> Running main iterations.......
+#> Running main iterations........
 #> Done
 
 #> 
